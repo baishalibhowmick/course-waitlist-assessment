@@ -119,13 +119,15 @@ class TestCourseService(unittest.TestCase):
         self.assertEqual(result, "Invalid learner ID.")
 
     def test_invalid_prerequisite_status(self):
+        self.course.enroll("A")
+        before = self.course.get_status()
+
         result = self.course.enroll(
-            "A",
+            "B",
             prerequisite_met="yes"
         )
-
         self.assertEqual(result, "Invalid prerequisite status.")
-        self.assertEqual(self.course.enrolled, [])
+        self.assertEqual(self.course.get_status(), before)
 
     def test_invalid_course_capacity(self):
         with self.assertRaises(ValueError):
@@ -142,6 +144,44 @@ class TestCourseService(unittest.TestCase):
             self.course.capacity
         )
 
+    def test_invalid_drop_does_not_change_state(self):
+        self.course.enroll("A")
+        self.course.enroll("B")
+        self.course.enroll("C")
+
+        before = self.course.get_status()
+
+        result = self.course.drop("UNKNOWN")
+
+        self.assertEqual(result, "Learner is not enrolled.")
+        self.assertEqual(self.course.get_status(), before)
+
+    def test_learner_id_whitespace_is_normalized(self):
+        result1 = self.course.enroll(" A ")
+        result2 = self.course.enroll("A")
+
+        self.assertEqual(result1, "Enrollment successful.")
+        self.assertEqual(result2, "Learner is already enrolled.")
+        self.assertEqual(self.course.enrolled, ["A"])
+
+    def test_multiple_ineligible_waitlist_learners_are_skipped(self):
+        self.course.enroll("A")
+        self.course.enroll("B")
+        self.course.enroll("C")
+        self.course.enroll("D")
+        self.course.enroll("E")
+
+        # Simulate prerequisite status changing after waitlisting.
+        self.course.waitlist[0]["prerequisite_met"] = False
+        self.course.waitlist[1]["prerequisite_met"] = False
+
+        self.course.drop("A")
+
+        self.assertEqual(self.course.enrolled, ["B", "E"])
+        self.assertEqual(
+            self.course.get_status()["waitlist"],
+            []
+        )
 
 if __name__ == "__main__":
     unittest.main()

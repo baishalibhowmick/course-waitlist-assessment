@@ -1,87 +1,71 @@
-# Course Waitlist – Design Specification
+# Design Specification – Course Waitlist
 
 ## 1. Scope
 
-This implementation provides enrollment, dropping, and waitlist promotion for one course offering.
+This implementation manages enrollment and waitlist promotion for one course offering.
 
-It is a small Python service with an in-memory data store. It does not include a user interface, database, authentication, or course catalog.
+It covers enrollment, dropping, prerequisite validation, duplicate prevention, and FIFO waitlist promotion.
 
-## 2. Service Boundary
+## 2. Implementation
 
-`CourseService` is responsible for:
-
-- Validating learner IDs and prerequisite status.
-- Enrolling eligible learners when capacity is available.
-- Adding eligible learners to a waitlist when the course is full.
-- Preventing duplicate enrollment and waitlist entries.
-- Dropping enrolled learners.
-- Promoting eligible waitlisted learners when a seat opens.
-- Returning enrollment state through `get_status()`.
-
-## 3. Data Model
+The solution uses Python and an in-memory `CourseService` class.
 
 The service maintains:
 
-- `capacity`: maximum number of enrolled learners.
-- `enrolled`: list of learner IDs.
-- `waitlist`: FIFO list of learner records.
+- `capacity`: Maximum number of enrolled learners.
+- `enrolled`: List of currently enrolled learner IDs.
+- `waitlist`: FIFO list of eligible learners waiting for a seat.
 
-A waitlist record contains a learner ID and prerequisite status.
+### Main Operations
 
-## 4. Assumptions and Policies
+| Operation | Responsibility |
+|---|---|
+| `enroll()` | Validates a learner and enrolls them or adds them to the waitlist. |
+| `drop()` | Removes an enrolled learner and triggers waitlist promotion. |
+| `get_status()` | Returns the current course enrollment status. |
 
-- Capacity is a positive integer.
-- Learner IDs are non-empty strings.
-- Prerequisites are represented by a Boolean value.
-- A learner must satisfy prerequisites to enroll or join the waitlist.
-- A learner may be enrolled only once.
-- A learner may appear on the waitlist only once.
-- Waitlist ordering is first-in, first-out.
-- If a waitlisted learner becomes ineligible before promotion, that learner is removed and skipped. The next eligible learner is considered.
-- Dropping a learner who is not enrolled returns a clear result without modifying state.
-- Dropping an enrolled learner creates a seat and triggers promotion immediately.
+## 3. Business Rules
 
-## 5. Invariants
+1. Course capacity must be a positive integer.
+2. A learner ID must be a non-empty string.
+3. A learner must satisfy prerequisites to enroll or join the waitlist.
+4. A learner can be enrolled only once.
+5. A learner can appear on the waitlist only once.
+6. If seats are available, an eligible learner is enrolled immediately.
+7. If the course is full, an eligible learner joins the end of the waitlist.
+8. When an enrolled learner drops, the earliest eligible waitlisted learner is promoted.
+9. Ineligible learners encountered during promotion are skipped and removed.
+10. Invalid requests and repeated drops return clear results without changing the enrollment state.
 
-- Enrolled count never exceeds capacity.
-- No duplicate learner IDs exist in enrollment.
-- No duplicate learner IDs exist in the waitlist.
-- Ineligible learners are not enrolled.
-- Enrollment and waitlist state are not modified by invalid requests.
-- Promotion follows FIFO order among eligible waitlisted learners.
+## 4. State Integrity
 
-## 6. API
+The implementation maintains the following conditions:
 
-### `enroll(learner_id, prerequisite_met=True)`
+- Enrolled learners never exceed course capacity.
+- Duplicate enrollment and waitlist entries are prevented.
+- Promotion follows FIFO order among eligible learners.
+- Invalid operations do not corrupt existing enrollment state.
+- `get_status()` returns a snapshot rather than exposing the service's enrollment lists directly.
 
-Returns a descriptive result indicating success, waitlisting, duplicate enrollment, prerequisite failure, or invalid input.
+## 5. Testing
 
-### `drop(learner_id)`
+The implementation is tested using Python's built-in `unittest` framework.
 
-Removes an enrolled learner, promotes the next eligible learner, and returns a result. Invalid or repeated drops do not change state.
+Run:
 
-### `get_status()`
+```bash
+py -m unittest discover -s tests -v
+```
 
-Returns a snapshot containing capacity, enrolled learners, and waitlisted learner IDs.
+The current test suite contains 17 tests covering the main business rules and invalid scenarios.
 
-## 7. Persistence and Concurrency
+## 6. Assumptions and Limitations
 
-The service uses in-memory Python lists. Data is lost when the application exits.
+- Prerequisite status is supplied to the service by the caller.
+- The ineligible-waitlist test simulates a prerequisite status change after waitlisting.
+- Data is held in memory and is not persisted.
+- The implementation supports one course offering.
+- Thread safety and concurrent enrollment are not implemented.
+- No database, frontend, authentication, or external integrations are included.
 
-The implementation is single-process and is not thread-safe. It does not include locking or transactions. If used in a concurrent production environment, enrollment, drop, and promotion would require atomic operations, transaction boundaries, or locking to protect capacity and FIFO consistency.
-
-## 8. Tradeoffs and Limitations
-
-The in-memory store keeps the implementation small and easy to test. It is appropriate for this assessment prototype but not production persistence.
-
-Prerequisite status is supplied by the caller rather than integrated with an academic records system.
-
-The service handles one course offering and has no authentication, registration periods, cancellation deadlines, or multi-course scheduling.
-
-## 9. Verification
-
-Automated tests cover available capacity, full capacity, duplicate enrollment, duplicate waitlist requests, prerequisite failure, FIFO promotion, ineligible learner skipping, invalid learner IDs, invalid prerequisite status, invalid capacity, and invalid or repeated drops.
-
-Tests are run using:
-
-`py -m unittest discover -s tests -v`
+These limitations are consistent with the small, standalone implementation scope.
